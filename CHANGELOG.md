@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-12-30
+
+- Added configurable equipment slots, additive stats and safe bag transfers including atomic swaps when inventory is full.
+- Added timed refreshable status modifiers with injectable clock and detached snapshots.
+- Expanded demo with equipment, stats, functional Shield and regression tests.
+
 ## 0.3.0 - 2026-12-30
 
 - Improved touch/pen panel drag isolation and cleanup.

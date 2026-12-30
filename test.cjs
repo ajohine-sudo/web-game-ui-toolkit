@@ -128,3 +128,53 @@ test("drag capture failure does not lock future gestures",()=>{
  listeners.get("pointermove")({...e,clientX:30,clientY:40});assert.deepEqual(d.position(),{x:20,y:30});
  d.destroy();assert.equal(captured,null);
 });
+const {combineStats,createEquipment,createStatusEffects}=require("./toolkit.js");
+test("equipment adds modifiers, replaces gear, and copies snapshots",()=>{
+ const e=createEquipment({slots:["weapon","armor"],baseStats:{attack:10,defense:2,maxHp:100}});
+ const sword={id:"sword",slot:"weapon",stats:{attack:8}};
+ assert.equal(e.equip(sword),null);sword.stats.attack=999;
+ e.equip({id:"armor",slot:"armor",stats:{defense:4,maxHp:20}});
+ assert.deepEqual(e.stats(),{attack:18,defense:6,maxHp:120});
+ e.snapshot().weapon.stats.attack=0;assert.equal(e.stats().attack,18);
+ assert.equal(e.equip({id:"axe",slot:"weapon",stats:{attack:12}}).id,"sword");
+ assert.equal(e.unequip("armor").id,"armor");assert.deepEqual(e.stats(),{attack:22,defense:2,maxHp:100});
+ assert.throws(()=>e.equip({id:"x",slot:"ring"}));assert.throws(()=>e.equip({id:"bad",slot:"weapon",stats:{attack:NaN}}));
+ assert.equal(e.snapshot().weapon.id,"axe");
+});
+test("transactional bag exchange fails without changing any slots",()=>{
+ const bag=createInventory({size:2,stackLimit:2});bag.add("axe",2);bag.add("potion",2);
+ const before=bag.snapshot();assert.equal(bag.exchangeOne(0,"sword"),false);assert.deepEqual(bag.snapshot(),before);
+ assert.equal(bag.exchangeOne(0,"axe"),true);assert.deepEqual(bag.snapshot(),before);
+ bag.remove(0);assert.equal(bag.exchangeOne(0,"sword"),true);
+ assert.deepEqual(bag.snapshot(),[{id:"sword",quantity:1},{id:"potion",quantity:2}]);
+});
+test("gear transfers and swaps conserve items, including full bag",()=>{
+ const bag=createInventory({size:2,stackLimit:2}),e=createEquipment({slots:["weapon"]});
+ const catalog={sword:{id:"sword",slot:"weapon",stats:{attack:8}},axe:{id:"axe",slot:"weapon",stats:{attack:12}}};
+ bag.add("sword");bag.add("potion",2);
+ assert.equal(e.equipFromInventory(bag,0,id=>catalog[id]).ok,true);assert.equal(bag.snapshot()[0],null);
+ assert.equal(e.equipFromInventory(bag,1,id=>catalog[id]).reason,"not-equipment");
+ bag.add("axe",2);const before=bag.snapshot();
+ assert.deepEqual(e.equipFromInventory(bag,0,id=>catalog[id]),{ok:false,reason:"inventory-full"});assert.deepEqual(bag.snapshot(),before);
+ assert.equal(e.snapshot().weapon.id,"sword");assert.equal(e.unequipToInventory("weapon",bag).reason,"inventory-full");
+ bag.remove(0);assert.equal(e.equipFromInventory(bag,0,id=>catalog[id]).ok,true);
+ assert.equal(bag.snapshot()[0].id,"sword");assert.equal(e.snapshot().weapon.id,"axe");
+ bag.remove(1,2);assert.equal(e.unequipToInventory("weapon",bag).ok,true);assert.equal(e.snapshot().weapon,null);
+ assert.equal(bag.snapshot().find(s=>s?.id==="axe").quantity,1);
+});
+test("timed effects stack, refresh and expire exactly",()=>{
+ let time=0;const e=createStatusEffects({now:()=>time});
+ e.apply({id:"shield",durationMs:1000,stats:{defense:5}});
+ e.apply({id:"weakness",durationMs:500,stats:{defense:-2,attack:-1}});
+ assert.deepEqual(e.stats(),{defense:3,attack:-1});
+ e.snapshot()[0].stats.defense=500;assert.equal(e.stats().defense,3);
+ time=500;assert.deepEqual(e.stats(),{defense:5});
+ e.apply({id:"shield",durationMs:1000,stats:{defense:7}});assert.equal(e.snapshot().length,1);
+ time=1499;assert.equal(e.snapshot()[0].remainingMs,1);time=1500;assert.deepEqual(e.stats(),{});
+ assert.throws(()=>e.apply({id:"x",durationMs:0}));assert.throws(()=>e.apply({id:"x",durationMs:100,stats:{defense:Infinity}}));
+ e.apply({id:"x",durationMs:10});assert.equal(e.remove("x"),true);e.apply({id:"y",durationMs:20});e.clear();assert.deepEqual(e.snapshot(),[]);
+});
+test("combine stats leaves inputs unchanged",()=>{
+ const base={attack:10,defense:0};assert.deepEqual(combineStats(base,{attack:2},{defense:6}),{attack:12,defense:6});
+ assert.deepEqual(base,{attack:10,defense:0});assert.throws(()=>combineStats({a:"1"}));
+});

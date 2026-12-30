@@ -1,2 +1,1 @@
-{"name":"web-game-ui-toolkit","version":"0.3.0","private":true,"license":"MIT","description":"Dependency-free browser UI utilities","main":"toolkit.js","scripts":{"test":"node --test test.cjs"},"engines":{"node":">=18"}}
-
+{"name":"web-game-ui-toolkit","version":"0.4.0","private":true,"license":"MIT","description":"Dependency-free browser UI utilities","main":"toolkit.js","scripts":{"test":"node --test test.cjs"},"engines":{"node":">=18"}}

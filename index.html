@@ -32,6 +32,7 @@ button{min-height:44px;touch-action:manipulation}
  .skills{gap:5px}
  .gamecard .row{grid-template-columns:1fr}
 }
+.loadout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.loadout button{min-width:0;overflow-wrap:anywhere;color:#eef5ff;background:#263c51;border:1px solid #58738b;font-size:.85rem}.statgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}.statgrid div{padding:8px;border-radius:6px;background:#20354a}.statgrid output{font-weight:700;color:#f5db9e}#effects-list{min-height:2.5em;overflow-wrap:anywhere;color:#bde3d8}#equip-selected{width:100%;margin-top:5px}
 </style></head>
 <body><h1>Web Game UI Toolkit</h1><p>無需安裝套件的原生 JavaScript 元件示範：拖曳、分幀工作佇列與冷卻計時。</p>
 <section><h2>1. 可拖曳視窗</h2><p>拖曳視窗標題，或將焦點移到標題後使用方向鍵。</p><div class="stage" id="stage"><div class="panel" id="panel"><button class="handle" id="handle" type="button">移動這個視窗</button><p>視窗保持在容器範圍內。</p></div></div></section>
@@ -49,9 +50,15 @@ button{min-height:44px;touch-action:manipulation}
 </div>
 <div class="gamecard"><h3>Inventory / 背包</h3><p id="inventory-selection" role="status" aria-live="polite">Tap an item, then its destination.</p><div class="inventory" id="inventory" aria-label="背包格子"></div><div class="row"><button id="add-potion">拾取 3 瓶藥水</button><button id="add-gem">拾取寶石</button><button id="use-item">使用選取道具</button><button id="remove-item">丟棄 1 個</button></div></div>
 <div class="gamecard"><h3>Skill bar / 技能快捷列</h3><p>點技能或將焦點移到練習區，用數字鍵 1–3。</p><div id="keyboard-zone" tabindex="0" aria-label="技能鍵盤練習區">鍵盤練習區：1 攻擊、2 治療、3 護盾</div><div class="skills" id="skills"></div></div>
+<div class="gamecard"><h3>Equipment / &#35037;&#20633;</h3>
+<p>Select gear in the inventory, then equip it. Tap equipped gear to return it to the bag. / 在背包選取裝備，再點裝備按鈕；點已裝備的道具可卸下。</p>
+<div class="loadout" id="equipment" aria-label="Equipment slots"></div><button id="equip-selected">Equip selected / &#35037;&#20633;&#36984;&#21462;</button>
+<div class="statgrid" aria-label="Character stats"><div>ATK <output id="atk">10</output></div><div>DEF <output id="def">0</output></div><div>Max HP <output id="max-hp">100</output></div><div>Max MP <output id="max-mp">60</output></div></div></div>
+<div class="gamecard"><h3>Status effects / &#29376;&#24907;&#25928;&#26524;</h3><p>Cast Shield to add temporary defense. Equip armor to combine permanent and temporary defense. / 施放護盾可暫時增加防禦，並與裝備防禦疊加。</p>
+<p id="effects-list">No active effects.</p><div class="row"><button id="add-gear">Loot gear / &#29554;&#21462;&#35037;&#20633;</button><button id="clear-effects">Clear effects / &#28165;&#38500;&#29376;&#24907;</button></div></div>
 <div class="gamecard"><h3>Game log / 操作紀錄</h3><output id="game-log" aria-live="polite">Ready / 就緒</output></div>
 </div></section>
-<script src="toolkit.js?v=0.3.0"></script><script>
+<script src="toolkit.js?v=0.4.0"></script><script>
 const $=id=>document.getElementById(id);
 WebGameUI.attachDraggable($("panel"),$("handle"),$("stage"));
 let running=false;
@@ -61,7 +68,9 @@ function tick(){const state=timer.state();$("bar").style.width=(state.progress*1
 $("start").onclick=()=>{cancelAnimationFrame(animation);timer.start(5000);tick();};
 
 const itemNames={potion:"藥水",gem:"寶石"};
-let inventory, hp, mp, hotbar, selection, animationId=0;
+Object.assign(itemNames,{sword:"Sword / 劍",armor:"Armor / 盔甲",ring:"Ring / 戒指",axe:"Axe / 斧"});
+const catalog={sword:{id:"sword",slot:"weapon",stats:{attack:8}},axe:{id:"axe",slot:"weapon",stats:{attack:12}},armor:{id:"armor",slot:"armor",stats:{defense:4,maxHp:20}},ring:{id:"ring",slot:"accessory",stats:{maxMp:15}}};
+let inventory, hp, mp, hotbar, selection, equipment, effects, animationId=0;
 const note=text=>{$("game-log").textContent=text;};
 const slotsRoot=$("inventory"), skillsRoot=$("skills");
 const inventoryButtons=Array.from({length:12},(_,i)=>{
@@ -81,6 +90,25 @@ const skillButtons=skillNames.map((name,i)=>{
     button.textContent=name; const sub=document.createElement("small");button.append(sub);
   button.addEventListener("click",()=>cast(i));skillsRoot.append(button);return button;
 });
+const equipmentButtons=["weapon","armor","accessory"].map(slot=>{
+ const b=document.createElement("button");b.type="button";b.dataset.slot=slot;
+ b.onclick=()=>{const r=equipment.unequipToInventory(slot,inventory);
+ if(r.ok){selection.clear();note("Unequipped "+r.item.id);drawInventory();}
+ else note(r.reason==="inventory-full"?"Inventory full; gear is still equipped.":"Nothing equipped.");
+ drawLoadout();};$("equipment").append(b);return b;
+});
+function drawLoadout(){
+ const snapshot=equipment.snapshot(),stats=WebGameUI.combineStats(equipment.stats(),effects.stats());
+ for(const b of equipmentButtons){const slot=b.dataset.slot,item=snapshot[slot],label=slot+": "+(item?itemNames[item.id]:"Empty");if(b.textContent!==label)b.textContent=label;}
+ for(const [id,value] of Object.entries({"atk":stats.attack,"def":stats.defense,"max-hp":stats.maxHp,"max-mp":stats.maxMp}))if($(id).textContent!==String(value))$(id).textContent=value;
+ const changed=hp.state().max!==stats.maxHp||mp.state().max!==stats.maxMp;
+ if(hp.state().max!==stats.maxHp)hp.setMax(stats.maxHp);
+ if(mp.state().max!==stats.maxMp)mp.setMax(stats.maxMp);
+ if(changed)drawResources();
+ const active=effects.snapshot(),label=active.length?active.map(e=>e.id+" ("+(e.remainingMs/1000).toFixed(1)+"s)").join(", "):"No active effects.";
+ if($("effects-list").textContent!==label)$("effects-list").textContent=label;
+ return stats;
+}
 function drawInventory(){
  const selected=selection.selected();
  $("inventory-selection").textContent=selected===null
@@ -89,26 +117,36 @@ function drawInventory(){
  inventory.snapshot().forEach((slot,i)=>{const b=inventoryButtons[i];b.textContent=slot?(itemNames[slot.id]||slot.id)+" ×"+slot.quantity:"空格";b.setAttribute("aria-label","格子 "+(i+1)+"："+b.textContent);b.setAttribute("aria-pressed",String(selected===i));});}
 function drawResources(){WebGameUI.renderResource(hp,$("hp"),$("hp-label"));WebGameUI.renderResource(mp,$("mp"),$("mp-label"));}
 function drawSkills(){const states=hotbar.snapshot();for(let i=0;i<states.length;i++){const s=states[i],b=skillButtons[i];const sub=b.querySelector("small");const label=s.active?(s.remainingMs/1000).toFixed(1)+"s":"就緒";if(sub.textContent!==label)sub.textContent=label;if(b.getAttribute("aria-disabled")!==String(s.active))b.setAttribute("aria-disabled",String(s.active));}if(states.some(s=>s.active)){animationId=requestAnimationFrame(drawSkills);}else animationId=0;}
-function showCast(result){if(!result.ok)note(result.reason==="cooldown"?"技能冷卻中。":"無法使用技能：MP 不足。");drawResources();if(animationId)cancelAnimationFrame(animationId);drawSkills();}
+function showCast(result){drawLoadout();if(!result.ok)note(result.reason==="cooldown"?"技能冷卻中。":"無法使用技能：MP 不足。");drawResources();if(animationId)cancelAnimationFrame(animationId);drawSkills();}
 function cast(i){showCast(hotbar.use(i));}
 function resetGame(){
  if(animationId)cancelAnimationFrame(animationId);animationId=0;
- inventory=WebGameUI.createInventory({size:12,stackLimit:10});inventory.add("potion",5);inventory.add("gem",2);selection=WebGameUI.createInventorySelection(inventory);
+ inventory=WebGameUI.createInventory({size:12,stackLimit:10});inventory.add("potion",5);inventory.add("gem",2);inventory.add("sword");inventory.add("armor");inventory.add("ring");selection=WebGameUI.createInventorySelection(inventory);
  hp=WebGameUI.createResource({max:100,value:72});mp=WebGameUI.createResource({max:60,value:45});
+ equipment=WebGameUI.createEquipment({baseStats:{attack:10,defense:0,maxHp:100,maxMp:60}});effects=WebGameUI.createStatusEffects();
  hotbar=WebGameUI.createHotbar({size:3});
  const spend=(cost,action)=>()=>{if(mp.state().value<cost)return false;mp.adjust(-cost);action();return true;};
  hotbar.assign(0,{id:"strike",cooldownMs:2200,cast:spend(5,()=>note("劍擊成功，消耗 5 MP。"))});
  hotbar.assign(1,{id:"heal",cooldownMs:5000,cast:spend(12,()=>{hp.adjust(25);note("治療成功，恢復 25 HP、消耗 12 MP。");})});
- hotbar.assign(2,{id:"shield",cooldownMs:7000,cast:spend(10,()=>note("護盾施放成功，消耗 10 MP。"))});
- drawInventory();drawResources();drawSkills();note("Ready / 就緒");
+ hotbar.assign(2,{id:"shield",cooldownMs:7000,cast:spend(10,()=>{effects.apply({id:"Shield",durationMs:5000,stats:{defense:6}});note("Shield: +6 DEF for 5 seconds.");})});
+ drawInventory();drawLoadout();drawResources();drawSkills();note("Ready / 就緒");
 }
 $("add-potion").onclick=()=>{const r=inventory.add("potion",3);note("拾取藥水 "+r.added+"，放不下 "+r.remaining+"。");drawInventory();};
 $("add-gem").onclick=()=>{const r=inventory.add("gem",1);note(r.added?"拾取寶石。":"背包已滿。");drawInventory();};
 $("use-item").onclick=()=>{const selected=selection.selected();const s=selected===null?null:inventory.snapshot()[selected];if(s?.id!=="potion"){note("請先選取有藥水的格子。");return;}if(hp.state().value===hp.state().max){note("HP 已滿，不消耗藥水。");return;}inventory.remove(selected);hp.adjust(30);drawInventory();drawResources();note("使用藥水，恢復 30 HP。");};
 $("remove-item").onclick=()=>{const selected=selection.selected();if(selected!==null && inventory.remove(selected))note("已丟棄 1 個道具。");else note("請先選取道具。");drawInventory();};
-$("damage").onclick=()=>{hp.adjust(-15);drawResources();note("受到 15 傷害。");};
+$("damage").onclick=()=>{const defense=drawLoadout().defense;const damage=Math.max(1,15-defense);hp.adjust(-damage);drawResources();note("Damage: "+damage+" HP (defense "+defense+").");};
 $("recover").onclick=()=>{mp.adjust(15);drawResources();note("恢復 15 MP。");};
+$("equip-selected").onclick=()=>{
+ const i=selection.selected();if(i===null){note("Select gear in the inventory first.");return;}
+ const r=equipment.equipFromInventory(inventory,i,id=>catalog[id]??null);
+ if(r.ok){selection.clear();note("Equipped "+r.slot);drawInventory();drawLoadout();}
+ else note(r.reason==="inventory-full"?"Inventory full; no items moved.":"Selected item is not gear.");
+};
+$("add-gear").onclick=()=>{const r=inventory.add("axe");note(r.added?"Looted an Axe.":"Inventory full.");drawInventory();};
+$("clear-effects").onclick=()=>{effects.clear();drawLoadout();note("Effects cleared.");};
 $("reset-game").onclick=resetGame;
+setInterval(()=>{if(equipment)drawLoadout();},200);
 WebGameUI.attachHotbarKeys($("keyboard-zone"),{snapshot:()=>hotbar.snapshot(),use:i=>hotbar.use(i)},showCast);
 resetGame();
 </script></body></html>

@@ -13,6 +13,26 @@ Dependency-free JavaScript building blocks for browser RPG interfaces. Works wit
 - Resource model: bounded HP, MP, stamina or experience, plus an accessible native progress meter renderer.
 - Hotbar: independent skill cooldowns, blocked casts that do not consume cooldown, optional scoped number-key controls.
 
+## Equipment and status effects (v0.4.0)
+
+- `createEquipment({slots,baseStats})` stores a customizable loadout and calculates additive stats. `equip({id,slot,stats})` returns replaced gear; `unequip(slot)` returns removed gear. `snapshot()` and `stats()` return detached objects.
+- `equipFromInventory(bag,index,resolveItem)` and `unequipToInventory(slot,bag)` transfer one item safely; a full bag blocks a swap rather than losing items. The resolver returns an equipment definition or null. `exchangeOne(index,replacementId)` is atomic; pass null to consume one item.
+- `createStatusEffects({now})` supports `apply({id,durationMs,stats})`, `remove(id)`, `clear()`, `snapshot()` and `stats()`. Same ids replace/refresh; different ids add together. Expiration is evaluated on read.
+- `combineStats(...groups)` adds numeric modifiers without mutating inputs. Game rules, stat caps and server validation remain application responsibilities.
+
+```js
+const bag = WebGameUI.createInventory({size: 12});
+bag.add("sword");
+const gear = WebGameUI.createEquipment({slots: ["weapon"], baseStats: {attack: 10}});
+gear.equipFromInventory(bag, 0, id => id === "sword"
+  ? {id, slot: "weapon", stats: {attack: 8}} : null);
+const effects = WebGameUI.createStatusEffects();
+effects.apply({id:"boost", durationMs:5000, stats:{attack:3}});
+console.log(WebGameUI.combineStats(gear.stats(), effects.stats())); // {attack: 21}
+```
+
+Equip Sword, Armor and Ring; loot an Axe to replace the weapon, cast Shield for timed defense, and tap equipped gear to unequip. Equipment changes maximum HP/MP without free healing.
+
 ## Mobile interaction (v0.3.0)
 - Dedicated drag handles support touch, pen, mouse and keyboard without disabling scrolling elsewhere. Detaching restores the prior touch-action style.
 - The createInventorySelection(inventory) helper supports tap-to-select and tap-to-move. choose(index) returns a status of selected, cleared, empty, blocked or moved; selected() reports the index or null; clear() cancels. Tap the same slot or press Escape in the demo to cancel. Full destination stacks retain selection; empty sources are ignored.
@@ -60,12 +80,14 @@ Node.js 18+:
 ```
 node --test test.cjs
 ```
-No npm dependencies required. The v0.3.0 interaction tests cover inventory selection, blocked and partial merges, touch drag cancellation, multiple pointers, pointer capture failure, and cleanup.
+No npm dependencies required. v0.4.0 adds regression tests for equipment replacement, additive stats, atomic bag exchanges, full inventory, modifier expiry, refresh and snapshot isolation. The v0.3.0 interaction tests cover inventory selection, blocked and partial merges, touch drag cancellation, multiple pointers, pointer capture failure, and cleanup.
 
 Browser verification: the demo was tested in Chromium at 320, 390, 768 and 1280 CSS pixels, with emulated touch input at mobile widths and mouse at wider widths. The test exercised inventory moves, item use, skill cooldowns, reset and panel dragging. Physical iOS and Android device testing remains welcome.
 
 ## 繁體中文
 這是一套獨立原生 JavaScript 網頁遊戲 UI 工具，提供可拖曳視窗、分幀佇列、冷卻計時、背包格子、HP／MP 資源與快捷技能列。線上展示可直接測試操作，不需下載或登入。可用在自行開發的遊戲介面；不包含任何第三方遊戲素材、伺服器、登入系統或資料庫。
+
+v0.4.0 新增可自訂裝備欄、裝備加成屬性、背包與裝備安全互換（背包滿時不遺失道具），以及可更新、計時到期的狀態效果。展示頁可操作劍、盔甲、戒指、斧與護盾，查看攻擊、防禦、HP／MP 上限變化。18 項單元測試與 Chromium 320／390／768／1280 像素觸控或滑鼠測試通過；實體手機仍待測。
 
 ## Contributing
 If you encounter a problem, open a GitHub issue with your browser, how to reproduce it and expected behavior. Pull requests should include a clear use case and tests. Please do not include proprietary assets, secrets or private project data.

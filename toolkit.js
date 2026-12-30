@@ -164,6 +164,24 @@
         }
         return true;
       },
+      // Atomically exchange one item, or consume it when replacementId is null.
+      exchangeOne(index,replacementId=null) {
+        checkIndex(index);
+        if(replacementId!==null&&(typeof replacementId!=="string"||!replacementId.trim()))throw new TypeError("invalid replacement");
+        if(!slots[index])return false;
+        if(slots[index].id===replacementId)return true;
+        const next=slots.map(clone);
+        if(--next[index].quantity===0)next[index]=null;
+        if(replacementId!==null){
+          let target=next.findIndex(s=>s?.id===replacementId&&s.quantity<stackLimit);
+          if(target<0)target=next.findIndex(s=>s===null);
+          if(target<0)return false;
+          if(next[target])next[target].quantity++;
+          else next[target]={id:replacementId,quantity:1};
+        }
+        for(let i=0;i<size;i++)slots[i]=next[i];
+        return true;
+      },
       remove(index, quantity = 1) {
         checkIndex(index); positiveInteger(quantity,"quantity");
         const item=slots[index]; if (!item) return 0;
@@ -264,7 +282,75 @@
     target.addEventListener("keydown",keydown);
     return ()=>target.removeEventListener("keydown",keydown);
   }
-  const api = { constrainPosition, attachDraggable, createFrameQueue, createCooldown, createInventory, createInventorySelection, createResource, renderResource, createHotbar, attachHotbarKeys };
+  // Combine additive numeric modifiers without mutating their sources.
+  function combineStats(...groups) {
+    const total=new Map();
+    for(const group of groups){
+      if(!group||typeof group!=="object"||Array.isArray(group))throw new TypeError("stats must be an object");
+      for(const [key,value] of Object.entries(group)){
+        if(!key.trim())throw new TypeError("stat name required");
+        total.set(key,finite((total.get(key)??0)+finite(value,"stat"),"stat sum"));
+      }
+    }
+    return Object.fromEntries(total);
+  }
+  // Caller-defined slots and stats; all returned item data is detached.
+  function createEquipment({slots=["weapon","armor","accessory"],baseStats={}}={}) {
+    if(!Array.isArray(slots)||!slots.length||slots.some(s=>typeof s!=="string"||!s.trim())||new Set(slots).size!==slots.length)throw new TypeError("unique slots required");
+    const entries=new Map(slots.map(s=>[s,null])),base=combineStats(baseStats);
+    function check(slot){if(!entries.has(slot))throw new RangeError("unknown equipment slot");}
+    function normalize(item){
+      if(!item||typeof item.id!=="string"||!item.id.trim())throw new TypeError("item id required");
+      check(item.slot);return {id:item.id,slot:item.slot,stats:combineStats(item.stats??{})};
+    }
+    const clone=item=>item?{...item,stats:{...item.stats}}:null;
+    return {
+      snapshot:()=>Object.fromEntries(Array.from(entries,([slot,item])=>[slot,clone(item)])),
+      stats:()=>combineStats(base,...Array.from(entries.values()).filter(Boolean).map(i=>i.stats)),
+      equip(item){const n=normalize(item),old=entries.get(n.slot);entries.set(n.slot,n);return clone(old);},
+      unequip(slot){check(slot);const old=entries.get(slot);entries.set(slot,null);return clone(old);},
+      equipFromInventory(inventory,index,resolveItem){
+        const bag=inventory.snapshot();
+        if(!Number.isInteger(index)||index<0||index>=bag.length)throw new RangeError("invalid inventory slot");
+        if(!bag[index])return {ok:false,reason:"empty"};
+        const item=resolveItem(bag[index].id);
+        if(!item)return {ok:false,reason:"not-equipment"};
+        const n=normalize(item),old=entries.get(n.slot);
+        if(n.id!==bag[index].id)throw new TypeError("catalog id mismatch");
+        if(!inventory.exchangeOne(index,old?.id??null))return {ok:false,reason:"inventory-full"};
+        entries.set(n.slot,n);return {ok:true,slot:n.slot,previous:clone(old)};
+      },
+      unequipToInventory(slot,inventory){
+        check(slot);const item=entries.get(slot);
+        if(!item)return {ok:false,reason:"empty"};
+        if(inventory.add(item.id,1).added!==1)return {ok:false,reason:"inventory-full"};
+        entries.set(slot,null);return {ok:true,item:clone(item)};
+      }
+    };
+  }
+  // Different effect ids stack; applying the same id refreshes/replaces it.
+  // Expiration is evaluated at read time, with no owned timers.
+  function createStatusEffects({now=()=>performance.now()}={}) {
+    const effects=new Map();
+    function active(){
+      const time=finite(now(),"clock");
+      for(const [id,e] of effects)if(e.expiresAt<=time)effects.delete(id);
+      return Array.from(effects.values(),e=>({id:e.id,stats:{...e.stats},remainingMs:e.expiresAt-time}));
+    }
+    return {
+      apply({id,durationMs,stats={}}){
+        if(typeof id!=="string"||!id.trim())throw new TypeError("effect id required");
+        finite(durationMs,"duration");if(durationMs<=0)throw new RangeError("duration must be positive");
+        const modifiers=combineStats(stats),expiresAt=finite(finite(now(),"clock")+durationMs,"expiry");
+        effects.set(id,{id,stats:modifiers,expiresAt});return active().find(e=>e.id===id)??null;
+      },
+      remove:id=>effects.delete(id),
+      clear:()=>effects.clear(),
+      snapshot:active,
+      stats:()=>combineStats(...active().map(e=>e.stats))
+    };
+  }
+  const api = { combineStats, createEquipment, createStatusEffects, constrainPosition, attachDraggable, createFrameQueue, createCooldown, createInventory, createInventorySelection, createResource, renderResource, createHotbar, attachHotbarKeys };
   if (typeof module === "object" && module.exports) module.exports = api;
   else host.WebGameUI = api;
 })(typeof globalThis === "object" ? globalThis : this);
