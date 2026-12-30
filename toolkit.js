@@ -109,7 +109,127 @@
       }
     };
   }
-  const api = { constrainPosition, attachDraggable, createFrameQueue, createCooldown };
+
+  // A fixed number of inventory slots. Every operation returns an immutable snapshot.
+  // Stacks share an id; the limit is global, and add returns the unplaced count.
+  function createInventory({ size = 20, stackLimit = 99 } = {}) {
+    const positiveInteger = (n, name) => {
+      if (!Number.isSafeInteger(n) || n < 1) throw new RangeError(name + " must be a positive safe integer");
+      return n;
+    };
+    positiveInteger(size, "size"); positiveInteger(stackLimit, "stackLimit");
+    if (size > 1000) throw new RangeError("size exceeds 1000 slots");
+    const slots = Array(size).fill(null);
+    const checkIndex = i => {
+      if (!Number.isInteger(i) || i < 0 || i >= size) throw new RangeError("invalid slot");
+    };
+    const clone = slot => slot ? {...slot} : null;
+    return {
+      snapshot: () => slots.map(clone),
+      add(id, quantity = 1) {
+        if (typeof id !== "string" || !id.trim()) throw new TypeError("item id is required");
+        positiveInteger(quantity, "quantity");
+        let left = quantity;
+        for (let i = 0; i < size && left; i++) {
+          if (slots[i]?.id !== id) continue;
+          const n = Math.min(left, stackLimit - slots[i].quantity);
+          slots[i].quantity += n; left -= n;
+        }
+        for (let i=0; i<size && left; i++) {
+          if (slots[i]) continue;
+          const n = Math.min(left,stackLimit);
+          slots[i] = {id, quantity:n}; left -= n;
+        }
+        return {added:quantity-left, remaining:left};
+      },
+      move(from,to) {
+        checkIndex(from); checkIndex(to);
+        if (from === to || !slots[from]) return false;
+        const a=slots[from], b=slots[to];
+        if (b && a.id === b.id) {
+          const n=Math.min(a.quantity, stackLimit-b.quantity);
+          if (n === 0) return false;
+          b.quantity+=n; a.quantity-=n;
+          if (!a.quantity) slots[from]=null;
+        } else {
+          slots[from]=b; slots[to]=a;
+        }
+        return true;
+      },
+      remove(index, quantity = 1) {
+        checkIndex(index); positiveInteger(quantity,"quantity");
+        const item=slots[index]; if (!item) return 0;
+        const n=Math.min(item.quantity,quantity);
+        item.quantity-=n; if (!item.quantity) slots[index]=null;
+        return n;
+      }
+    };
+  }
+
+  // A bounded resource model for health, mana, stamina or experience.
+  function createResource({ max = 100, value = max } = {}) {
+    const validMax = n => { finite(n,"max"); if (n <= 0) throw new RangeError("max must be positive"); return n; };
+    max=validMax(max); value=clamp(finite(value,"value"),0,max);
+    const state=()=>({value,max,ratio:value/max});
+    return {
+      state,
+      set(n) {value=clamp(finite(n,"value"),0,max);return state();},
+      adjust(delta) {value=clamp(value+finite(delta,"delta"),0,max);return state();},
+      setMax(n) {max=validMax(n);value=clamp(value,0,max);return state();}
+    };
+  }
+
+  // Native progress + text, with accessible name supplied by the caller.
+  function renderResource(resource, meter, label) {
+    const {value,max,ratio}=resource.state();
+    meter.max=max; meter.value=value;
+    label.textContent=String(value)+" / "+String(max);
+    return {value,max,ratio};
+  }
+
+  // Skill slots with shared injected time and independent cooldowns.
+  // A cast callback returns false when the action cannot be applied.
+  function createHotbar({ size = 6, now = () => performance.now() } = {}) {
+    if (!Number.isInteger(size) || size < 1 || size > 9) throw new RangeError("size must be 1–9");
+    const slots=Array(size).fill(null);
+    const checkIndex=i=>{if(!Number.isInteger(i)||i<0||i>=size)throw new RangeError("invalid slot");};
+    const get=i=>{const entry=slots[i];return entry ? {id:entry.id,cooldownMs:entry.cooldownMs,...entry.timer.state()} : null;};
+    return {
+      assign(index, skill) {
+        checkIndex(index);
+        if (skill === null) {slots[index]=null;return;}
+        if (!skill || typeof skill.id!=="string" || !skill.id.trim() || typeof skill.cast!=="function") throw new TypeError("invalid skill");
+        const cooldownMs=finite(skill.cooldownMs ?? 0,"cooldownMs");
+        if (cooldownMs<0) throw new RangeError("negative cooldown");
+        const timer=slots[index]?.id===skill.id ? slots[index].timer : createCooldown({now});
+        slots[index]={id:skill.id,cooldownMs,cast:skill.cast,timer};
+      },
+      snapshot:()=>slots.map((_,i)=>get(i)),
+      use(index) {
+        checkIndex(index);
+        const slot=slots[index]; if (!slot) return {ok:false,reason:"empty"};
+        if (slot.timer.state().active) return {ok:false,reason:"cooldown"};
+        if (slot.cast()===false) return {ok:false,reason:"blocked"};
+        slot.timer.start(slot.cooldownMs); return {ok:true};
+      }
+    };
+  }
+
+  // Scoped optional keyboard mapping. Does not capture typing or held keys.
+  function attachHotbarKeys(target, hotbar, onResult = () => {}) {
+    function keydown(e) {
+      const t=e.target;
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+          t?.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(t?.tagName||"")) return;
+      if (!/^[1-9]$/.test(e.key)) return;
+      const index=Number(e.key)-1;
+      if (index>=hotbar.snapshot().length) return;
+      e.preventDefault(); onResult(hotbar.use(index),index);
+    }
+    target.addEventListener("keydown",keydown);
+    return ()=>target.removeEventListener("keydown",keydown);
+  }
+  const api = { constrainPosition, attachDraggable, createFrameQueue, createCooldown, createInventory, createResource, renderResource, createHotbar, attachHotbarKeys };
   if (typeof module === "object" && module.exports) module.exports = api;
   else host.WebGameUI = api;
 })(typeof globalThis === "object" ? globalThis : this);
