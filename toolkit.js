@@ -17,6 +17,10 @@
   // A position:absolute panel within a position:relative container.
   // Pointer input and keyboard arrows share the same bounded position model.
   function attachDraggable(panel, handle, container, { step = 12 } = {}) {
+    finite(step,"step"); if (step <= 0) throw new RangeError("step must be positive");
+    const previousTouchAction = handle.style.touchAction;
+    // Only the dedicated drag handle opts out of browser scrolling.
+    handle.style.touchAction = "none";
     let position = {x: panel.offsetLeft, y: panel.offsetTop};
     let active = null;
     function moveTo(x,y) {
@@ -26,9 +30,11 @@
       return {...position};
     }
     function start(e) {
-      if (active || e.button !== 0) return;
+      if (active || e.isPrimary === false || e.button !== 0) return;
+      moveTo(position.x,position.y);
       active = {id:e.pointerId, x:e.clientX, y:e.clientY, origin:{...position}};
-      handle.setPointerCapture(e.pointerId);
+      try { handle.setPointerCapture(e.pointerId); }
+      catch (_) { active = null; return; }
       e.preventDefault();
     }
     function move(e) {
@@ -36,6 +42,7 @@
       const box = container.getBoundingClientRect();
       const sx = box.width / container.offsetWidth || 1, sy = box.height / container.offsetHeight || 1;
       moveTo(active.origin.x+(e.clientX-active.x)/sx,active.origin.y+(e.clientY-active.y)/sy);
+      if (e.cancelable) e.preventDefault();
     }
     function stop(e) {
       if (!active || active.id !== e.pointerId) return;
@@ -44,7 +51,7 @@
     }
     function onKey(e) {
       const directions={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
-      if (!directions[e.key]) return;
+      if (active || !directions[e.key]) return;
       e.preventDefault();
       const [dx,dy]=directions[e.key];
       moveTo(position.x+dx*step,position.y+dy*step);
@@ -57,6 +64,7 @@
     return {moveTo, position:()=>({...position}), destroy() {
       if (active && handle.hasPointerCapture(active.id)) handle.releasePointerCapture(active.id);
       active=null; events.forEach(([name,fn])=>handle.removeEventListener(name,fn)); resize?.disconnect();
+      handle.style.touchAction=previousTouchAction;
     }};
   }
 
@@ -166,6 +174,33 @@
     };
   }
 
+  // Tap/click an occupied slot, then tap another slot to move, merge or swap.
+  // Empty slots cannot become a source. Selection survives failed moves.
+  function createInventorySelection(inventory) {
+    let selected=null;
+    const current=()=>{
+      if (selected!==null && !inventory.snapshot()[selected]) selected=null;
+      return selected;
+    };
+    return {
+      selected:current,
+      clear(){selected=null;},
+      choose(index){
+        const slots=inventory.snapshot();
+        if(!Number.isInteger(index)||index<0||index>=slots.length) throw new RangeError("invalid slot");
+        current();
+        if(selected===null){
+          if(!slots[index]) return {status:"empty",selected:null};
+          selected=index; return {status:"selected",selected};
+        }
+        if(selected===index){selected=null;return {status:"cleared",selected};}
+        const from=selected;
+        if(!inventory.move(from,index)) return {status:"blocked",selected};
+        selected=null;return {status:"moved",selected,from,to:index};
+      }
+    };
+  }
+
   // A bounded resource model for health, mana, stamina or experience.
   function createResource({ max = 100, value = max } = {}) {
     const validMax = n => { finite(n,"max"); if (n <= 0) throw new RangeError("max must be positive"); return n; };
@@ -229,7 +264,7 @@
     target.addEventListener("keydown",keydown);
     return ()=>target.removeEventListener("keydown",keydown);
   }
-  const api = { constrainPosition, attachDraggable, createFrameQueue, createCooldown, createInventory, createResource, renderResource, createHotbar, attachHotbarKeys };
+  const api = { constrainPosition, attachDraggable, createFrameQueue, createCooldown, createInventory, createInventorySelection, createResource, renderResource, createHotbar, attachHotbarKeys };
   if (typeof module === "object" && module.exports) module.exports = api;
   else host.WebGameUI = api;
 })(typeof globalThis === "object" ? globalThis : this);

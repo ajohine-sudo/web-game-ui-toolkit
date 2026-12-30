@@ -76,3 +76,55 @@ test("hotbar keyboard listener ignores text entry and is removable",()=>{
  fn({key:"1",target:{tagName:"DIV"},preventDefault:()=>prevented++});
  assert.deepEqual(uses,[1]);assert.equal(prevented,1);detach();assert.equal(fn,null);
 });
+
+const {attachDraggable,createInventorySelection}=require("./toolkit.js");
+
+test("touch selection ignores empty sources, moves and cancels",()=>{
+ const inv=createInventory({size:4,stackLimit:5}); inv.add("potion",3); inv.add("gem",1);
+ const s=createInventorySelection(inv);
+ assert.deepEqual(s.choose(3),{status:"empty",selected:null});
+ assert.deepEqual(s.choose(0),{status:"selected",selected:0});
+ assert.deepEqual(s.choose(0),{status:"cleared",selected:null});
+ s.choose(0);assert.deepEqual(s.choose(2),{status:"moved",selected:null,from:0,to:2});
+ assert.deepEqual(inv.snapshot(),[null,{id:"gem",quantity:1},{id:"potion",quantity:3},null]);
+ s.choose(2);s.choose(1);assert.deepEqual(inv.snapshot(),[null,{id:"potion",quantity:3},{id:"gem",quantity:1},null]);
+ s.choose(1);inv.remove(1,3);assert.equal(s.selected(),null);
+ assert.throws(()=>s.choose(-1));s.choose(2);s.clear();assert.equal(s.selected(),null);
+});
+test("full destination retains selection; partial merge conserves items",()=>{
+ const inv=createInventory({size:3,stackLimit:5}); inv.add("potion",8);
+ const s=createInventorySelection(inv); s.choose(1);
+ assert.deepEqual(s.choose(0),{status:"blocked",selected:1});
+ inv.remove(0,2);assert.equal(s.choose(0).status,"moved");
+ assert.deepEqual(inv.snapshot(),[{id:"potion",quantity:5},{id:"potion",quantity:1},null]);
+ assert.equal(s.selected(),null);
+});
+test("touch drag ignores other fingers, cancels, clamps, restores style and keyboard",()=>{
+ const listeners=new Map();let captured=null;
+ const panel={offsetLeft:10,offsetTop:15,offsetWidth:70,offsetHeight:40,style:{}};
+ const handle={style:{touchAction:"pan-y"},addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:n=>listeners.delete(n),
+   setPointerCapture:id=>{captured=id;},hasPointerCapture:id=>captured===id,releasePointerCapture:()=>{captured=null;}};
+ const container={clientWidth:200,clientHeight:100,offsetWidth:200,offsetHeight:100,getBoundingClientRect:()=>({width:200,height:100})};
+ assert.throws(()=>attachDraggable(panel,handle,container,{step:0}));
+ const d=attachDraggable(panel,handle,container);assert.equal(handle.style.touchAction,"none");
+ const event=(id,x,y,primary=true)=>({pointerId:id,pointerType:"touch",button:0,clientX:x,clientY:y,isPrimary:primary,cancelable:true,preventDefault(){}});
+ listeners.get("pointerdown")(event(1,0,0));assert.equal(captured,1);
+ listeners.get("pointerdown")(event(2,0,0,false));listeners.get("pointermove")(event(2,50,50,false));assert.deepEqual(d.position(),{x:10,y:15});
+ listeners.get("pointermove")(event(1,500,500));assert.deepEqual(d.position(),{x:130,y:60});
+ listeners.get("pointercancel")(event(1,0,0));assert.equal(captured,null);
+ listeners.get("pointermove")(event(1,-500,-500));assert.deepEqual(d.position(),{x:130,y:60});
+ listeners.get("keydown")({key:"ArrowLeft",preventDefault(){}});assert.deepEqual(d.position(),{x:118,y:60});
+ d.destroy();assert.equal(handle.style.touchAction,"pan-y");assert.equal(listeners.size,0);
+});
+test("drag capture failure does not lock future gestures",()=>{
+ const listeners=new Map();let captured=null,fail=true;
+ const panel={offsetLeft:0,offsetTop:0,offsetWidth:10,offsetHeight:10,style:{}};
+ const handle={style:{touchAction:""},addEventListener:(n,f)=>listeners.set(n,f),removeEventListener:n=>listeners.delete(n),
+   setPointerCapture:id=>{if(fail)throw Error("lost");captured=id;},hasPointerCapture:id=>captured===id,releasePointerCapture:()=>captured=null};
+ const container={clientWidth:100,clientHeight:100,offsetWidth:100,offsetHeight:100,getBoundingClientRect:()=>({width:100,height:100})};
+ const d=attachDraggable(panel,handle,container);
+ const e={pointerId:1,button:0,clientX:10,clientY:10,preventDefault(){}};
+ listeners.get("pointerdown")(e);fail=false;listeners.get("pointerdown")(e);
+ listeners.get("pointermove")({...e,clientX:30,clientY:40});assert.deepEqual(d.position(),{x:20,y:30});
+ d.destroy();assert.equal(captured,null);
+});

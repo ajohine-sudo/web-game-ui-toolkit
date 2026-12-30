@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-30
+
+- Improved touch/pen panel drag isolation and cleanup.
+- Added reusable tap-to-select inventory interaction, empty-source protection and cancellation.
+- Added responsive single-column layout, larger touch targets and narrow-screen inventory columns.
+- Reduced repetitive hotbar DOM updates during cooldowns.
+- Expanded automated interaction regression tests.
+
 ## 0.2.0 — 2026-12-30
 
 - Added inventory slot and stack models, including overflow, swaps and merges.

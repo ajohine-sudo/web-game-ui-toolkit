@@ -13,6 +13,11 @@ Dependency-free JavaScript building blocks for browser RPG interfaces. Works wit
 - Resource model: bounded HP, MP, stamina or experience, plus an accessible native progress meter renderer.
 - Hotbar: independent skill cooldowns, blocked casts that do not consume cooldown, optional scoped number-key controls.
 
+## Mobile interaction (v0.3.0)
+- Dedicated drag handles support touch, pen, mouse and keyboard without disabling scrolling elsewhere. Detaching restores the prior touch-action style.
+- The createInventorySelection(inventory) helper supports tap-to-select and tap-to-move. choose(index) returns a status of selected, cleared, empty, blocked or moved; selected() reports the index or null; clear() cancels. Tap the same slot or press Escape in the demo to cancel. Full destination stacks retain selection; empty sources are ignored.
+- Mobile demo: single-column layout, large touch targets, and three-column inventory on very narrow screens. Skill cooldown text updates without rebuilding button contents.
+
 ## Quick start (browser)
 Open the online demo above, or open `index.html` locally. No build step, account or package installation is required.
 Include `toolkit.js` in an HTML page before your game script.
@@ -55,7 +60,9 @@ Node.js 18+:
 ```
 node --test test.cjs
 ```
-No npm dependencies required.
+No npm dependencies required. The v0.3.0 interaction tests cover inventory selection, blocked and partial merges, touch drag cancellation, multiple pointers, pointer capture failure, and cleanup.
+
+Browser verification: the demo was tested in Chromium at 320, 390, 768 and 1280 CSS pixels, with emulated touch input at mobile widths and mouse at wider widths. The test exercised inventory moves, item use, skill cooldowns, reset and panel dragging. Physical iOS and Android device testing remains welcome.
 
 ## 繁體中文
 這是一套獨立原生 JavaScript 網頁遊戲 UI 工具，提供可拖曳視窗、分幀佇列、冷卻計時、背包格子、HP／MP 資源與快捷技能列。線上展示可直接測試操作，不需下載或登入。可用在自行開發的遊戲介面；不包含任何第三方遊戲素材、伺服器、登入系統或資料庫。
