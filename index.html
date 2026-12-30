@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Web Game UI Toolkit</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;background:#101923;color:#edfbff}body{max-width:900px;margin:36px auto;padding:0 18px}h1{font-size:clamp(1.7rem,4vw,2.7rem);margin-bottom:4px}p{line-height:1.6;color:#b7ccd8}section{background:#182835;border:1px solid #304758;border-radius:12px;margin:18px 0;padding:20px}.stage{position:relative;height:260px;overflow:hidden;border:1px dashed #628392;border-radius:8px;background:repeating-linear-gradient(45deg,#15242e,#15242e 20px,#192a35 20px,#192a35 40px)}.panel{position:absolute;left:20px;top:24px;width:min(220px,95%);background:#284759;border:1px solid #6eaac5;border-radius:8px;box-shadow:0 5px 20px #0006;overflow:hidden}.handle{display:block;width:100%;touch-action:none;cursor:grab;text-align:left;border-radius:0;background:#39677a;color:white;font-weight:bold}.panel p{padding:0 12px}.bars{height:12px;border-radius:7px;overflow:hidden;background:#0b1720}.bars>div{height:100%;width:100%;background:#64d7b0}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}button{background:#79c6d9;color:#092432;border:0;padding:10px 14px;border-radius:7px;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #fbdc88;outline-offset:2px}output{font-variant-numeric:tabular-nums}.grid{display:grid;grid-template-columns:repeat(16,1fr);gap:3px;margin-top:12px}.tile{height:10px;border-radius:2px;background:#529db5}
+</style></head>
+<body><h1>Web Game UI Toolkit</h1><p>無需安裝套件的原生 JavaScript 元件示範：拖曳、分幀工作佇列與冷卻計時。</p>
+<section><h2>1. 可拖曳視窗</h2><p>拖曳視窗標題，或將焦點移到標題後使用方向鍵。</p><div class="stage" id="stage"><div class="panel" id="panel"><button class="handle" id="handle" type="button">移動這個視窗</button><p>視窗保持在容器範圍內。</p></div></div></section>
+<section><h2>2. 分幀工作佇列</h2><p>按下按鈕後，將 320 個小型 DOM 工作分配到多個畫面更新週期。</p><div class="row"><button id="run">建立方格</button><output id="counter">0 / 320</output></div><div class="grid" id="grid"></div></section>
+<section><h2>3. 冷卻計時</h2><div class="row"><button id="start">開始 5 秒計時</button><output id="seconds">就緒</output></div><div class="bars" role="progressbar" aria-label="冷卻進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" id="progress"><div id="bar"></div></div></section>
+<script src="toolkit.js"></script><script>
+const $=id=>document.getElementById(id);
+WebGameUI.attachDraggable($("panel"),$("handle"),$("stage"));
+let running=false;
+$("run").onclick=async()=>{if(running)return;running=true;$("run").disabled=true;$("grid").replaceChildren();let count=0;const queue=WebGameUI.createFrameQueue({budgetMs:2});try{await Promise.all(Array.from({length:320},(_,i)=>queue.enqueue(()=>{const cell=document.createElement("div");cell.className="tile";cell.style.opacity=.4+(i%7)*.1;$("grid").append(cell);$("counter").value=(++count)+" / 320";})));}finally{queue.dispose();running=false;$("run").disabled=false;}};
+const timer=WebGameUI.createCooldown();let animation=0;
+function tick(){const state=timer.state();$("bar").style.width=(state.progress*100)+"%";$("progress").setAttribute("aria-valuenow",Math.round(state.progress*100));$("seconds").value=state.active?(state.remainingMs/1000).toFixed(1)+" 秒":"就緒";if(state.active)animation=requestAnimationFrame(tick);}
+$("start").onclick=()=>{cancelAnimationFrame(animation);timer.start(5000);tick();};
+</script></body></html>
+
